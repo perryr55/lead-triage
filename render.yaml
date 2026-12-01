@@ -1,6 +1,6 @@
 services:
   - type: web
-    namme: lead-triage
+    name: lead-triage
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
