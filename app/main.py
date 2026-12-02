@@ -1,43 +1,61 @@
-"""
-FASTAPI application: serves both the dashboard and the JSON API.
-"""
+"""FastAPI application: serves both the dashboard and the JSON API."""
 
-#dependencies
+
+# dependencies
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
-from pydantic import BaseModel, Field
-from app import models
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app import models  # noqa: F401 -- import registers the tables on Base.metadata
 from app.db import Base, engine
+from app.routers import api
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # create tables on startup, dispose the connection pool on shutdown
+    """Create tables on startup; open one shared HTTP client; close both on shutdown.
+
+    create_all rather than Alembic: there is no existing data to migrate and
+    no second environment to keep in step. A schema change means recreating
+    the table by hand -- noted in DECISIONS.md as the first thing to harden.
+    """
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    # One client for every outbound call (Gemini, website checks, webhooks),
+    # so they share connection pooling and timeout conventions. Redirects are
+    # not followed automatically: the SSRF guard has to check every hop.
+    app.state.http = httpx.AsyncClient(follow_redirects=False)
     yield
+    await app.state.http.aclose()
     await engine.dispose()
 
-app = FastAPI(title="Lead Intake and Triage", version="0.1.0", lifespan=lifespan)
+
+app = FastAPI(title="Lead Intake & Triage", version="0.2.0", lifespan=lifespan)
+app.include_router(api.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_as_400(request: Request, exc: RequestValidationError):
+    """The spec requires 400, not FastAPI's default 422, for bad API input."""
+    if not request.url.path.startswith("/api/"):
+        return await request_validation_exception_handler(request, exc)
+    problems = []
+    for err in exc.errors():
+        if err["type"] == "json_invalid":
+            problems.append({"field": "body", "message": "Request body is not valid JSON."})
+            continue
+        field = ".".join(str(p) for p in err["loc"] if p != "body") or "body"
+        problems.append({"field": field, "message": err["msg"].removeprefix("Value error, ")})
+    return JSONResponse(status_code=400, content={"error": "invalid_request", "detail": problems})
+
 
 @app.get("/health")
-async def health_check() -> dict[str, str]:
+async def health() -> dict[str, str]:
+    """Shallow liveness check. Deliberately does not touch the database:
+    Render polls this after each deploy, and a brief database blip should not
+    make it restart a web process that is fine."""
     return {"status": "ok"}
-
-
-# temporary scaffolding, removed once /api/ingest exists
-
-class EchoRequest(BaseModel):
-    raw_text: str = Field(min_length=1, max_length=20_000)
-    source: str | None = None
-
-
-class EchoResponse(BaseModel):
-    received_chars: int
-    source: str | None
-
-
-@app.post("/echo", response_model=EchoResponse)
-async def echo(payload: EchoRequest) -> EchoResponse:
-    return EchoResponse(received_chars=len(payload.raw_text), source=payload.source)
-
-
