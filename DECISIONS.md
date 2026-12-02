@@ -16,3 +16,12 @@ can either send one leads table, extracted fields in a JSONB column, but later o
  # Other essential choices
  - **httpx vs SDK**: we call gemini's API directly with httpx rather than the official SDK. the request is exactly the one we verified by hand and every lead costs a known number of calls.
  - **thinking levels**: thinking stays at model default, minimal, the lowest documented level, to keep the synchronous endpoint fast. 
+ - **ROUTING RULES / TRIAGE LOGIC** : A failed extraction always routes to NEEDS_REVIEW. Rejection requires the same confidence as auto-qualification (>=0.75), because nobody reviews either outcome. A real lead should not be wrongly rejected and sending a spam to review costs a reviewer a few seconds
+
+
+ ## 4. API Security and Input Hardening
+ # Rate Limiting
+ - every new lead spends the LLM quota (and for free tier we have about 500 calls a day). one limit covers the whole endpoint, 10 requests a minute, which leaves room withing Gemini's 15 a minute for CSV batches. Requests over the limit get a 429 with `Retry-After`. The counter lives in memory.
+
+ # Input Validation
+ - `raw_text` must be a non-empty string of atmost 20,000 characters. Anything else gets a 400 that names the failing filed.
