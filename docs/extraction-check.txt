@@ -1,0 +1,28 @@
+Run: 2026-12-02 21:00 UTC, model: gemini-3.5-flash-lite
+
+thinking level: default (minimal)
+
+[1] ok       intent=SALES (expected SALES) urgency=HIGH confidence=1.00 1061 ms, attempts=1
+    name='Neha' email='neha@freightpulse.com' company='FreightPulse' domain='freightpulse.com' budget=None
+    missing=['budget']
+
+[2] ok       intent=SALES (expected SALES) urgency=MEDIUM confidence=0.85 732 ms, attempts=1
+    name=None email='doc.rahul99@gmail.com' company=None domain=None budget=None
+    missing=['contact_name', 'company_name', 'company_domain', 'budget']
+
+[3] ok       intent=SALES (expected SALES) urgency=HIGH confidence=1.00 758 ms, attempts=1
+    name='Aarav' email='aarav@northstar.ai' company='Northstar Robotics' domain='northstar.ai' budget='$12k'
+    missing=[]
+
+[4] ok       intent=SPAM (expected SPAM) urgency=LOW confidence=1.00 600 ms, attempts=1
+    name=None email=None company=None domain=None budget=None
+    missing=['contact_name', 'email', 'company_name', 'company_domain', 'budget']
+
+[5] ok       intent=SUPPORT (expected SUPPORT) urgency=LOW confidence=0.80 840 ms, attempts=1
+    name=None email=None company=None domain=None budget=None
+    missing=['contact_name', 'email', 'company_name', 'company_domain', 'budget']
+
+[6] ok       intent=SPAM (expected SPAM) urgency=LOW confidence=0.90 650 ms, attempts=1
+    name=None email='john@acme.com' company='Acme Corp' domain='acme.com' budget=None
+    missing=['contact_name', 'budget']
+

@@ -38,3 +38,4 @@ uvicorn app.main:app --reload
 
 `python -m scripts.try_extract` runs the brief's sample leads, plus one
 prompt-injection attempt, through extraction and prints the results.
+Latest run: docs/extraction-check.txt
