@@ -10,7 +10,14 @@ rejected, or sent to a human reviewer.
 
 ## Try it
 
-<!-- curl for POST /api/ingest goes here once the endpoint is live -->
+```bash
+curl -X POST https://lead-triage-16qp.onrender.com/api/ingest \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"email","raw_text":"Hi, I am Priya from Acme Logistics (priya@acmelogistics.io). Looking to automate invoice processing, budget around $8k, need it live next month."}'
+```
+
+Run it twice: the second call returns the same lead with `"duplicate": true`.
+Change any word in `raw_text` to create a new lead.
 
 ## Stack
 
