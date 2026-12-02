@@ -4,3 +4,7 @@ can either send one leads table, extracted fields in a JSONB column, but later o
 ## 2. Deduplication
 - **what makes two leads the same**: same `external_id` and the same raw text. the hash is `sha256(external_id + "|" + normalised_raw_text )` when an id is present and `sha256(normalised_raw_text)` when it isnt (normalisation: lowercase, collapse runs of whitespace to a single space, trim). **COST** : two genuinely different people sending byte-identical text would collapse into one lead
 - The check happens before the LLM call, so that we dont unnecessarily use LLM's free quota. **Upon a hit**, we append a `received` event to the existing lead, with the channel and timestamp in `detail`. The review queue shows one item; the lead detail page shows how many times it arrived, we keep the signal because repeat contact usually means higher intent. The API returns 200, not 409, since a duplicate isnt an error, with existing `lead_id`, its current status, and `"duplicate: true`.
+
+## 3. LLM Reliability
+- **Choice** : Gemini 3.5 Flash-Lite, with output constrained by a schema the API enforces
+- **Rejected Options and why** : Groq was the first choice (strict schema enforcement, 1K requests a day), but its console blocked account creation. Gemini's main flash models (3.8 Flash, 3.6 Flash, 4 Hydrogen) allow only 20 requests a day on the free tier, which one CSV upload would use up. 500 requests a day (3.5 Flash-lite), so a 50-row CSV uses 10% of the daily budget
