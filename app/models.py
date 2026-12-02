@@ -24,53 +24,53 @@ class Lead(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
 
-# ------ INTAKE: what arrived, and how -------
-source: Mapped[str] = mapped_column(String(32)) # email | form | dm | transcript
-raw_text: Mapped[str] = mapped_column(Text)
-external_id: Mapped[str | None] = mapped_column(String(128)) # optional CSV column
+    # ------ INTAKE: what arrived, and how -------
+    source: Mapped[str] = mapped_column(String(32)) # email | form | dm | transcript
+    raw_text: Mapped[str] = mapped_column(Text)
+    external_id: Mapped[str | None] = mapped_column(String(128)) # optional CSV column
 
-# Duplication Handling
-dedupe_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-batch_id: Mapped[str | None] = mapped_column(ForeignKey("batches.id"))
-
-
-# extracted by the LLM, validated by the Pydantic before it reaches here
-contact_name: Mapped[str | None] = mapped_column(String(200))
-email: Mapped[str | None] = mapped_column(String(320)) # RFC max length
-company_name: Mapped[str | None] = mapped_column(String(200))
-company_domain: Mapped[str | None] = mapped_column(String(253)) # DNS max length
-intent: Mapped[str] = mapped_column(String(16), default="UNKNOWN", index=True)
-urgency: Mapped[str] = mapped_column(String(8), default = "LOW")
-budget: Mapped[str | None] = mapped_column(String(64))  # free text: "$8k", "~10 lakh"
-summary: Mapped[str] = mapped_column(Text, default="")
-confidence_score: Mapped[float] = mapped_column(Float, default=0.0)
-
-missing_fields: Mapped[list] = mapped_column(JSONB, default=list)
+    # Duplication Handling
+    dedupe_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    batch_id: Mapped[str | None] = mapped_column(ForeignKey("batches.id"))
 
 
-# --- enrichment: live DNS and HTTP results ---
-domain_valid: Mapped[bool | None] = mapped_column(Boolean)
-is_free_email: Mapped[bool | None] = mapped_column(Boolean)
-website_live: Mapped[bool | None] = mapped_column(Boolean)
-website_status_code: Mapped[int | None] = mapped_column(Integer)
-website_title: Mapped[str | None] = mapped_column(String(500))
-enrichment_errors: Mapped[list] = mapped_column(JSONB, default=list)
+    # extracted by the LLM, validated by the Pydantic before it reaches here
+    contact_name: Mapped[str | None] = mapped_column(String(200))
+    email: Mapped[str | None] = mapped_column(String(320)) # RFC max length
+    company_name: Mapped[str | None] = mapped_column(String(200))
+    company_domain: Mapped[str | None] = mapped_column(String(253)) # DNS max length
+    intent: Mapped[str] = mapped_column(String(16), default="UNKNOWN", index=True)
+    urgency: Mapped[str] = mapped_column(String(8), default = "LOW")
+    budget: Mapped[str | None] = mapped_column(String(64))  # free text: "$8k", "~10 lakh"
+    summary: Mapped[str] = mapped_column(Text, default="")
+    confidence_score: Mapped[float] = mapped_column(Float, default=0.0)
+
+    missing_fields: Mapped[list] = mapped_column(JSONB, default=list)
 
 
-# --- routing: what the triage logic decided ---
-status: Mapped[str] = mapped_column(String(16), default="NEEDS_REVIEW", index=True) 
-routing_reason: Mapped[str] = mapped_column(Text, default="")
+    # --- enrichment: live DNS and HTTP results ---
+    domain_valid: Mapped[bool | None] = mapped_column(Boolean)
+    is_free_email: Mapped[bool | None] = mapped_column(Boolean)
+    website_live: Mapped[bool | None] = mapped_column(Boolean)
+    website_status_code: Mapped[int | None] = mapped_column(Integer)
+    website_title: Mapped[str | None] = mapped_column(String(500))
+    enrichment_errors: Mapped[list] = mapped_column(JSONB, default=list)
 
-created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
-# cascade: deleting a lead removes its trace and delivery history with it
-events: Mapped[list["Event"]] = relationship(
-        back_populates="lead", cascade="all, delete-orphan", order_by="Event.created_at"
-)
-deliveries: Mapped[list["Delivery"]] = relationship(
-        back_populates="lead", cascade="all, delete-orphan"
-)
+    # --- routing: what the triage logic decided ---
+    status: Mapped[str] = mapped_column(String(16), default="NEEDS_REVIEW", index=True) 
+    routing_reason: Mapped[str] = mapped_column(Text, default="")
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # cascade: deleting a lead removes its trace and delivery history with it
+    events: Mapped[list["Event"]] = relationship(
+            back_populates="lead", cascade="all, delete-orphan", order_by="Event.created_at"
+    )
+    deliveries: Mapped[list["Delivery"]] = relationship(
+            back_populates="lead", cascade="all, delete-orphan"
+    )
 
 
 class Event(Base):
@@ -78,7 +78,7 @@ class Event(Base):
     __tablename__ = "events"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id"), index=True)
-    # received | extract_attempt | extract_ok | dns_checked | website_checked | routed | webhook_sent
+    # received | extracted | enriched | routed | duplicate | webhook_sent
     stage: Mapped[str] = mapped_column(String(32))
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     detail: Mapped[dict] = mapped_column(JSONB, default=dict)  # stage-specific payload
