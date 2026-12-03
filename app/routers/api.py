@@ -1,5 +1,7 @@
 """JSON API. POST /api/ingest is the public webhook """
 
+# dependencies
+
 import math
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -9,13 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_session
 from app.schemas import IngestRequest, IngestResponse
 from app.services.pipeline import process_lead, to_response
-from app.services.ratelimit import SlidingWindowLimiter
+from app.services.ratelimit import ingest_limiter
 
 router = APIRouter(prefix="/api", tags=["api"])
-
-# One limit for the whole endpoint. 10 a minute leaves room inside Gemini's
-# free-tier 15 a minute for CSV batches and retries and mentioned in DECISIONS.md
-ingest_limiter = SlidingWindowLimiter(limit=10, window_seconds=60)
 
 
 @router.post(

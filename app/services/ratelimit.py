@@ -22,3 +22,9 @@ class SlidingWindowLimiter:
             return self.window - (now - self._hits[0])
         self._hits.append(now)
         return None
+
+
+
+# One limiter for single-lead intake, shared by POST /api/ingest and the web
+# form: both spend the same LLM quota.
+ingest_limiter = SlidingWindowLimiter(limit=10, window_seconds=60)
