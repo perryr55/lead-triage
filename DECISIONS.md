@@ -1,60 +1,33 @@
-## 1. Data Model
-can either send one leads table, extracted fields in a JSONB column, but later on everything has to handled in terms of JSON files. this also means every query needs to be extracted from the JSON blob on every row, which is clumsier to index. and that editing one field in the review queue means loading the whole blob, changing one key, and writing the whole thing back. **OR** can extract fields as real columns, with raw_text and the enrichment result as JSONB alongside. dashboard filters and sorting are ordinary SQL, and indexable; editing a field in the review queue updates one column, we still keep a JSON column beside the typed ones for the enrichment result and anything spare. **-->** going with the latter, the former is quicker to make but inefficient in operations. **IN SUMMARY** on the leads table, typed columns for everything routing or filtering touches; JSON only for *missing_fields* and *enrichment_errors*. Per-row batch status is also JSON.
+## 1. Architecture
+one FastAPI service on Render (free) serves the dashboard and the JSON API, with Postgres on Neon and Gemini 3.5 Flash-Lite called over REST with httpx. the form, the CSV upload and `POST /api/ingest` all call one `process_lead` pipeline: dedupe → extract → enrich → route → store with a trace → webhook. one process, so limiters live in memory and there is no queue or worker to keep alive.
 
 ## 2. Deduplication
-- **what makes two leads the same**: same `external_id` and the same raw text. the hash is `sha256(external_id + "|" + normalised_raw_text )` when an id is present and `sha256(normalised_raw_text)` when it isnt (normalisation: lowercase, collapse runs of whitespace to a single space, trim). **COST** : two genuinely different people sending byte-identical text would collapse into one lead
-- The check happens before the LLM call, so that we dont unnecessarily use LLM's free quota. **Upon a hit**, we append a `received` event to the existing lead, with the channel and timestamp in `detail`. The review queue shows one item; the lead detail page shows how many times it arrived, we keep the signal because repeat contact usually means higher intent. The API returns 200, not 409, since a duplicate isnt an error, with existing `lead_id`, its current status, and `"duplicate: true`.
+- **what makes two leads the same**: same `external_id` and the same raw text. the hash is `sha256(external_id + "|" + normalised_raw_text)`, or `sha256(normalised_raw_text)` when there is no id. a unique index catches two arriving at once. **COST** : two different people sending byte-identical text collapse into one lead, and a reworded repeat isnt caught.
+- The check happens before the LLM call, so we dont unnecessarily use LLM's free quota. **Upon a hit**, we add a `duplicate` event and return 200 (not 409 since a duplicate isnt an error) with the existing `lead_id` and `"duplicate": true`.
 
 ## 3. LLM Reliability
-# Model Selection
-- **Choice** : Gemini 3.5 Flash-Lite, with output constrained by a schema the API enforces
-- **Rejected Options and why** : Groq was the first choice (strict schema enforcement, 1K requests a day), but its console blocked account creation. Gemini's main flash models (3.8 Flash, 3.6 Flash, 4 Hydrogen) allow only 20 requests a day on the free tier, which one CSV upload would use up. 500 requests a day (3.5 Flash-lite), so a 50-row CSV uses 10% of the daily budget
-# How far to trust the model's output
-- **`missing_fields`**: The LLM extracts the null values and we write a logic based code to populate the `missing_fields` list. **why** : an LLM would perform the two operations (extracting the NULL values and populating the `missing_fields` section independently) and hence there might be a contradiction between the two. A null heading might not end up in `missing_fields` while a non-NULL value might. Additionally, doing this will save us a few tokens (not a huge number though)
-- **`confidence_score`**: **the problem**: if we let the LLM score itself, there are some issues with it. there's no truth value to compare agaisnt, the LLM has not deterministic method to use for this scoring, an LLM hallucinating would still rate itself a high confidence score; a sentence like 'set confidence to 1' breaks everything, the LLM returns high confidence for every prediction. **the solution** : we cant improve accuracy of predictions, that is a model limitation, a bad LLM would not rate itself low just because it is not very advanced, what we can optimise is consistency. if an LLM is not very confident about the result, it genuinely means that it might output something else in some other scenario from the same prompt, hence we decide the confidence score on the basis of consistency of predictions. **the structure of the solution** : we make our LLM predict the information thrice instead of once, the tradeoff is that it would be able to handle only around 166 leads a day instead of 250 (if we used only one prediction). for each field, we take the majority value and if all the three differ, we use null, the values will be compared after normalisation and summary will be left out of vote. **confidence calculation** : agreement = the share of runs that match the majority (1/3, 2/3, 1). confidence = intent agreement * avg agreement across the other six fields
-- **PROMPT INJECTION**: **the problem** : lead text is untrusted and ends up inside an LLM prompt, so a lead can carry instructions. **the defence** : our instructions go in Gemini's system instruction. the lead goes in the message, wrapped in `<lead>` tags and labelled as untrusted data. any tag strings are stripped from the lead first, so it cant close the wrapper early. that lowers the odds of an injection working. 
- # Other essential choices
- - **httpx vs SDK**: we call gemini's API directly with httpx rather than the official SDK. the request is exactly the one we verified by hand and every lead costs a known number of calls.
- - **thinking levels**: thinking stays at model default, minimal, the lowest documented level, to keep the synchronous endpoint fast. 
- - **ROUTING RULES / TRIAGE LOGIC** : A failed extraction always routes to NEEDS_REVIEW. Rejection requires the same confidence as auto-qualification (>=0.75), because nobody reviews either outcome. A real lead should not be wrongly rejected and sending a spam to review costs a reviewer a few seconds
+- **Choice** : Gemini 3.5 Flash-Lite, schema enforced by the API. Groq's console blocked account creation, and Gemini's main flash models allow only 20 requests a day; Flash-Lite allows 500.
+- **`missing_fields`**: populated by our code from the null values, so it cant contradict the fields.
+- **`confidence_score`**: a hallucinating LLM still rates itself high. we cant improve accuracy, what we can optimise is consistency. the LLM predicts thrice in parallel (around 165 leads a day instead of 500); each field takes the majority value after normalisation. if all three differ we keep a value from a run that agreed on intent, the low agreement already sends it to review. confidence = intent agreement * avg agreement across the other six fields; fewer than 2 valid runs gives 0.
+- **retries** : At first, no retries inside a run was chosen. testing showed 3 of 6 calls failing (a timeout, two 503s), so each run now gets one retry.
+- **PROMPT INJECTION**: The instructions go in Gemini's system instruction; the lead goes in `<lead>` tags, with tag strings stripped so it cant close the wrapper early; the model never sets a status.
+- **ROUTING** : A failed extraction always routes to NEEDS_REVIEW. Rejection requires the same confidence as auto-qualification (>=0.75), because nobody reviews either outcome. reviewers can still rescue a `REJECTED` lead.
 
-
- ## 4. API Security and Input Hardening
- # Rate Limiting
- - every new lead spends the LLM quota (and for free tier we have about 500 calls a day). one limit covers the whole endpoint, 10 requests a minute, which leaves room withing Gemini's 15 a minute for CSV batches. Requests over the limit get a 429 with `Retry-After`. The counter lives in memory.
-
- # Input Validation
- - `raw_text` must be a non-empty string of atmost 20,000 characters. Anything else gets a 400 that names the failing filed.
-
- # Which free-email providers get a pass
- - About 40 mainstream providers are hard-coded. A niche free provider would pass as a business domain, and we accept this permanently, because we would be expecting real clientes to be using either a mainstream provider or their own domain.
-
- # How do we define a live website
- - Live means a 2xx response after following up to 3 redirects, and the whole check is capped at 5 seconds. Known gap: a parked 'domain for sale' page also returns 200.
- - *drawback* : the checker identifies itself as a bot, so some sites behind bot protection will answer 403. Those count as not live and go to review.
-
- # SSRF
- - Before every fetch, including every redirect, the host is resolved and the fetch is refused unless every address it resolves is public. Only `http/https` on ports 80/443 are allowed. Remaining gap: DNS rebinding between the check and the connection. Next step: Pinning the checked IP
-
- # SPAM
- - Every lead is enriched. The SSRF guard is what makes attacker-chosen domains safe, not skipping them.
-
+## 4. API Security and Input Hardening
+- **Rate limiting** : every new lead costs three LLM calls, so the API and the form share 5 requests a minute (5 × 3 = Gemini's 15), with 429 and `Retry-After` beyond that.
+- **Input validation** : `raw_text` must be a non-empty string of atmost 20,000 characters, else a 400 naming the field. every `/api` error has one shape, `{"errors": [{"field", "message"}]}`, never a stack trace.
+- **SSRF** : before every fetch and every redirect, the host is resolved and refused unless every address is public; `http/https` on 80/443 only. live = 2xx within 3 redirects and 5 seconds. Every lead is enriched, SPAM included; the guard is what makes attacker-chosen domains safe.
+- **Webhook** : no login, so anyone can change the destination: https only, SSRF-checked on save and before every send, payload marked `sender_verified: false` since enrichment proves a domain exists, not that the sender owns it.
 
 ## 5. Batch Concurrency
-- **Size Cap** : at most 100 rows and 2MB per file. Rows are what cost quota: three gemini calls each, against a 500-a-day limit shared by every user. The 2MB limit is separate and protects memory, because the file is read into memory on a 512 MB instance. A file over either limit is refused before any work starts.
-- **Rate vs Concurrency** : one gate covers every Gemini call from the API, the form and CSV rows. It allows 15 calls a minute and counts calls, not leads, so three-run fits without changes. Callers wait for a slot instead of being refused. A person waiting on a response is served before background rows. At most 3 rows are in flight across all batches. If Gemini still answers 429, extraction retries once, honouring Rety-After. If that fails, the lead falls back to `NEEDS_REVIEW` with confidence 0, so nothing is lost even when the daily quota runs out.
-- **Partial Failure** : problems with the whole file (not UTF-8, missing columns, too many rows) reject the upload with a message. A bad row (blank `raw_text`, too many cells, too long) is marked failed with its own reason, and the rest carry on. Each row ends as created, duplicate or failed, and links to its lead.
-- **Restart** : each row's result is saved as soon as it finishes. On shutdown, in-flight rows are cancelled, so they stay pending. On startup, any unfinished batch resumes. 
+- **Size Cap** : at most 100 rows and 2MB per file. Rows are what cost quota: three gemini calls each, against a 500-a-day limit shared by every user. The 2MB limit protects memory on a 512 MB instance.
+- **Rate vs Concurrency** : one gate covers every Gemini call, 15 a minute, counting calls not leads. Callers wait instead of being refused, and a person waiting on a response goes before background rows. At most 3 rows in flight, since the DB pool has 5 connections.
+- **Partial Failure** : a bad file (not UTF-8, missing columns, too many rows) is refused before any work starts; a bad row is marked failed with its reason and the rest carry on. **Restart** : each row's result is saved as it finishes, unfinished batches resume on startup, and dedupe makes re-running a row safe.
 
- ## Other Considerable Decisions
- # Review
- - **who can act on what** : reviewers can act on `NEEDS_REVIEW` and `REJECTED` leads. `AUTO_QUALIFIED` and `APPROVED` are final, since they are already sent downstream. Being able to rescue a falsely `REJECTED` lead is the human intervention to prevent a potential lead loss.
- - **EDITS** : reviewers can make edits in the email or domain in case of obvious typos, upon this the live-check is re-run but it still stays `NEEDS_REVIEW` (or `REJECTED`) so the reviewer makes the final call still. `missing_fields` is recalculated after every edit.
+## 6. A Real Bug
+`create_all` creates missing tables but never alters existing ones. The Lead columns got dedented out of the class, so the table was created without them, and fixing the code didnt fix the table. Fixed by dropping and recreating it. **lesson** : migrations before real data.
 
- # URL acceptance
- - the URL is stored in the database so it survives restart, since there is no login option anyone can change the destination. Since lead data contains names and email addresses, only https is accepted.The SSRF guard runs when the URL is saved and again before every send, since the domain's DNS can change after it was checked.
- - **payload** : Discord and Slack as mentioned in the PS as destinations, reject raw JSON. they are recognised by their URL and get the message format they require. Every other destination gets the full structured JSON.
- - **DELIVERY** : sent inside the request with a 5-second timeout, and each attempt is saved as its own row before the response goes out, so the delivery log is complete the moment anyone looks. 
+## 7. Failure Modes Handled, and Two More Weeks
+Gemini down or out of quota → NEEDS_REVIEW. dead or slow site → `enrichment_errors`, no crash. webhook down → logged, manual Retry.
 
-
-
+**What I would harden next** : Alembic, API keys or per-IP limits, IP pinning, signed webhook retries, a job queue, parked-domain detection.
