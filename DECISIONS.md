@@ -39,6 +39,14 @@ can either send one leads table, extracted fields in a JSONB column, but later o
  # SPAM
  - Every lead is enriched. The SSRF guard is what makes attacker-chosen domains safe, not skipping them.
 
- ## REVIEW
+ ## Other Considerable Decisions
+ # Review
  - **who can act on what** : reviewers can act on `NEEDS_REVIEW` and `REJECTED` leads. `AUTO_QUALIFIED` and `APPROVED` are final, since they are already sent downstream. Being able to rescue a falsely `REJECTED` lead is the human intervention to prevent a potential lead loss.
  - **EDITS** : reviewers can make edits in the email or domain in case of obvious typos, upon this the live-check is re-run but it still stays `NEEDS_REVIEW` (or `REJECTED`) so the reviewer makes the final call still. `missing_fields` is recalculated after every edit.
+
+ # URL acceptance
+ - the URL is stored in the database so it survives restart, since there is no login option anyone can change the destination. Since lead data contains names and email addresses, only https is accepted.The SSRF guard runs when the URL is saved and again before every send, since the domain's DNS can change after it was checked.
+ - **payload** : Discord and Slack as mentioned in the PS as destinations, reject raw JSON. they are recognised by their URL and get the message format they require. Every other destination gets the full structured JSON.
+ - **DELIVERY** : sent inside the request with a 5-second timeout, and each attempt is saved as its own row before the response goes out, so the delivery log is complete the moment anyone looks. 
+
+
