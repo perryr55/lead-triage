@@ -8,7 +8,7 @@ model and normalised, and replaced with a safe fallback if any step fails.
 import asyncio
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 from pydantic import ValidationError
@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from app.config import get_settings
 from app.schemas import ExtractedLead, LLMExtraction
 from app.services.ratelimit import gemini_gate
+
+from collections import Counter
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -25,13 +27,15 @@ NULLABLE_FIELDS = ("contact_name", "email", "company_name", "company_domain", "b
 # Values a model sometimes writes instead of a real null.
 PLACEHOLDERS = {"", "null", "none", "n/a", "na", "unknown", "not provided", "not stated"}
 
-# Per-attempt limit. Two attempts plus a short pause keeps the synchronous
-# /api/ingest response to roughly 25 seconds in the worst case.
+# Per-run limit. Two attempts plus a short pause; the three runs go in parallel,
+# so /api/ingest answers within about 21 s worst case, plus any wait at the rate gate.
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
+# Which failures are temporary. With one attempt per run this no longer
+# triggers a retry; it's kept so raising MAX_ATTEMPTS later just works.
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 # Temporary failures get one more try. A 400/401/403 means our request or
 # key is wrong, so retrying would only spend quota.
-RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 MAX_ATTEMPTS = 2
 
 SYSTEM_INSTRUCTION = """\
@@ -90,6 +94,8 @@ class ExtractionResult:
     attempts: int
     error: str | None
     duration_ms: int
+    runs: list = field(default_factory=list)       # each run's outcome, for the trace
+    agreement: dict = field(default_factory=dict)  # per-field share of runs that agreed
 
 
 _LEAD_TAG = re.compile(r"<\s*/?\s*lead\s*>", re.IGNORECASE)
@@ -191,7 +197,7 @@ def _elapsed_ms(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
 
 
-async def extract(raw_text: str, client: httpx.AsyncClient, thinking_level: str | None = None,
+async def _extract_once(raw_text: str, client: httpx.AsyncClient, thinking_level: str | None = None,
                   background: bool = False) -> ExtractionResult:
     """Extract fields from one lead. Never raises: on failure it returns the
     fallback lead, with the reason, for the audit trace."""
@@ -227,4 +233,72 @@ async def extract(raw_text: str, client: httpx.AsyncClient, thinking_level: str 
     return ExtractionResult(
         lead=_fallback(), ok=False, attempts=attempt, error=error,
         duration_ms=_elapsed_ms(started),
+    )
+
+
+# ---------- three-run self-consistency ----------
+
+RUNS = 3
+VOTED_FIELDS = ("contact_name", "email", "company_name", "company_domain", "urgency", "budget")
+
+
+def _key(value) -> str | None:
+    """What counts as the same answer: case, spacing and trailing punctuation ignored."""
+    if value is None:
+        return None
+    return " ".join(str(value).casefold().split()).strip(".,;:") or None
+
+
+def _vote(values: list) -> tuple[object, float, bool]:
+    """Returns (most common value, share of runs that gave it, whether that's a majority)."""
+    keys = [_key(v) for v in values]
+    top_key, top_count = Counter(keys).most_common(1)[0]
+    return values[keys.index(top_key)], top_count / len(values), top_count > len(values) / 2
+
+
+async def extract(raw_text: str, client: httpx.AsyncClient, thinking_level: str | None = None,
+                  background: bool = False) -> ExtractionResult:
+    """Three independent runs in parallel. Fields are decided by majority vote, and
+    confidence is measured from how far the runs agree, never asked of the model.
+    Never raises."""
+    started = time.monotonic()
+    results = await asyncio.gather(*(
+        _extract_once(raw_text, client, thinking_level, background=background) for _ in range(RUNS)
+    ))
+    runs = [
+        {"run": i + 1, "ok": r.ok, "duration_ms": r.duration_ms, "error": r.error,
+         "output": r.lead.model_dump(exclude={"confidence_score", "missing_fields"}) if r.ok else None}
+        for i, r in enumerate(results)
+    ]
+    error = "; ".join(f"run {i + 1}: {r.error}" for i, r in enumerate(results) if not r.ok) or None
+    valid = [r.lead for r in results if r.ok]
+
+    if not valid:  # every run failed: keep the fallback, which routes to review
+        return ExtractionResult(lead=results[0].lead, ok=False, attempts=RUNS, error=error,
+                                duration_ms=_elapsed_ms(started), runs=runs)
+
+    intent, intent_share, _ = _vote([lead.intent for lead in valid])
+    anchor = next(lead for lead in valid if lead.intent == intent)  # a run that agrees on intent
+    values: dict = {"intent": intent}
+    shares: dict = {"intent": intent_share}
+    for name in VOTED_FIELDS:
+        value, share, majority = _vote([getattr(lead, name) for lead in valid])
+        # No majority: keep the anchor run's answer. The low share already pulls
+        # confidence down, so the lead goes to review with the value kept.
+        values[name] = value if majority else getattr(anchor, name)
+        shares[name] = share
+
+    if len(valid) < 2:
+        confidence = 0.0  # one run is no evidence of consistency
+    else:
+        others = [shares[name] for name in VOTED_FIELDS]
+        confidence = intent_share * sum(others) / len(others)
+
+    merged = {**anchor.model_dump(), **values, "confidence_score": round(confidence, 2)}
+    merged["missing_fields"] = [f for f in NULLABLE_FIELDS if merged.get(f) is None]
+    lead = ExtractedLead.model_validate(merged)
+
+    return ExtractionResult(
+        lead=lead, ok=True, attempts=RUNS, error=error, duration_ms=_elapsed_ms(started),
+        runs=runs, agreement={name: round(share, 2) for name, share in shares.items()},
     )
