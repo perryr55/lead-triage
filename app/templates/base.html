@@ -40,12 +40,14 @@
     .edit input, .edit select { display:block; width:100%; font:inherit; color:var(--ink); padding:6px 8px; border:1px solid var(--line); border-radius:6px; margin-top:2px; }
     details summary { cursor:pointer; margin-top:12px; }
   </style>
+  {% block head %}{% endblock %}
 </head>
 <body>
   <header>
     <a href="/">Lead triage</a>
     <a href="/docs" class="muted">API docs</a>
     <a href="/settings" class="muted">Settings</a>
+    <a href="/batches" class="muted">CSV upload</a>
   </header>
   <main>{% block content %}{% endblock %}</main>
 </body>

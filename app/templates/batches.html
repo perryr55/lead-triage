@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}CSV upload{% endblock %}
+{% block content %}
+<h1>CSV upload</h1>
+<div class="card">
+  <p class="muted">Columns: <code>source</code> and <code>raw_text</code> are required, <code>external_id</code> is optional.
+    Up to {{ max_rows }} rows and {{ max_mb }} MB per file. Every row goes through the same pipeline as a single lead.
+    A bad row is marked failed with its reason, and the rest carry on.</p>
+  {% if error %}<p class="fail">{{ error }}</p>{% endif %}
+  <form method="post" action="/batches" enctype="multipart/form-data" class="actions">
+    <input type="file" name="file" accept=".csv,text/csv" required>
+    <button type="submit">Upload</button>
+  </form>
+</div>
+<div class="card">
+  <h2>Recent batches</h2>
+  {% if batches %}
+  <table>
+    <thead><tr><th>File</th><th>Uploaded (IST)</th><th>Status</th><th>Created</th><th>Duplicate</th><th>Failed</th><th>To do</th></tr></thead>
+    <tbody>
+    {% for b in batches %}
+    <tr>
+      <td><a href="/batches/{{ b.batch_id }}">{{ b.filename }}</a></td>
+      <td>{{ b.created_at | ist }}</td>
+      <td>{{ b.status }}</td>
+      <td>{{ b.counts.created }}</td>
+      <td>{{ b.counts.duplicate }}</td>
+      <td>{{ b.counts.failed }}</td>
+      <td>{{ b.counts.pending }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No batches yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

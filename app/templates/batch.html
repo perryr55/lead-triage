@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Batch: {{ record.filename }}{% endblock %}
+{% block head %}{% if record.status == "running" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+<p><a href="/batches">← All batches</a></p>
+<h1>{{ record.filename }}</h1>
+<div class="card">
+  <p><strong>{{ record.status }}</strong> ·
+    {{ summary.counts.created }} created · {{ summary.counts.duplicate }} duplicate ·
+    {{ summary.counts.failed }} failed · {{ summary.counts.pending }} still to do
+    (of {{ record.total_rows }} rows)</p>
+  <p class="muted">Uploaded {{ record.created_at | ist }} IST.
+    {% if record.status == "running" %}This page refreshes every 3 seconds. Rows wait their turn under the
+    15-a-minute Gemini limit, and single leads submitted meanwhile go first.{% endif %}
+    As JSON: <a href="/api/batches/{{ record.id }}">/api/batches/{{ record.id }}</a></p>
+</div>
+<div class="card">
+  <table>
+    <thead><tr><th>Row</th><th>Result</th><th>Routed to</th><th>Text or reason</th></tr></thead>
+    <tbody>
+    {% for r in record.rows %}
+    <tr>
+      <td>{{ r.row }}</td>
+      <td>{% if r.lead_id %}<a href="/leads/{{ r.lead_id }}">{{ r.status }}</a>{% else %}{{ r.status }}{% endif %}</td>
+      <td>{{ r.lead_status or '' }}</td>
+      <td>{% if r.error %}<span class="fail">{{ r.error }}</span>{% else %}{{ (r.raw_text or '') | truncate(90) }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">Row 1 is the first row after the header. Blank lines are skipped.</p>
+</div>
+{% endblock %}

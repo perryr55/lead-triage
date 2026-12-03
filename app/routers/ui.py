@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import get_args
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, File, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
@@ -20,9 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db import get_session
-from app.models import Lead
+from app.models import Lead, Batch
 from app.schemas import IngestRequest, Intent, LeadEdit, Urgency
-from app.services import review, webhook
+from app.services import review, webhook, batches
 from app.services.pipeline import process_lead
 from app.services.ratelimit import ingest_limiter
 
@@ -259,3 +259,43 @@ async def save_settings(
         }, status_code=400)
     await webhook.set_url(session, url)
     return RedirectResponse("/settings?saved=1", status_code=303)
+
+
+
+async def _render_batches(request: Request, session: AsyncSession, error: str | None = None,
+                          status_code: int = 200):
+    recent = (await session.scalars(
+        select(Batch).order_by(Batch.created_at.desc()).limit(20)
+    )).all()
+    return templates.TemplateResponse(request, "batches.html", {
+        "batches": [batches.summary(b) for b in recent],
+        "error": error,
+        "max_rows": batches.MAX_ROWS,
+        "max_mb": batches.MAX_BYTES // 1_000_000,
+    }, status_code=status_code)
+
+
+@router.get("/batches", response_class=HTMLResponse)
+async def batches_page(request: Request, session: AsyncSession = Depends(get_session)):
+    return await _render_batches(request, session)
+
+
+@router.post("/batches")
+async def upload_batch_form(request: Request, file: UploadFile = File(...),
+                            session: AsyncSession = Depends(get_session)):
+    data = await file.read(batches.MAX_BYTES + 1)
+    try:
+        record = await batches.create(session, request.app.state.http, file.filename, data)
+    except batches.CSVError as exc:
+        return await _render_batches(request, session, error=str(exc), status_code=400)
+    return RedirectResponse(f"/batches/{record.id}", status_code=303)
+
+
+@router.get("/batches/{batch_id}", response_class=HTMLResponse)
+async def batch_page(request: Request, batch_id: str, session: AsyncSession = Depends(get_session)):
+    record = await session.get(Batch, batch_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    return templates.TemplateResponse(request, "batch.html", {
+        "record": record, "summary": batches.summary(record),
+    })
