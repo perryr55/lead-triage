@@ -40,10 +40,10 @@ async def ingest(
         seconds = math.ceil(wait)
         return JSONResponse(
             status_code=429,
-            content={
-                "error": "rate_limited",
-                "detail": f"Limit is {ingest_limiter.limit} requests a minute; retry in {seconds} s.",
-            },
+            content={"errors": [{
+                "field": None,
+                "message": f"Limit is {ingest_limiter.limit} requests a minute; retry in {seconds} s.",
+            }]},
             headers={"Retry-After": str(seconds)},
         )
     lead, duplicate = await process_lead(
@@ -62,7 +62,7 @@ async def upload_batch(request: Request, file: UploadFile = File(...),
     try:
         record = await batches.create(session, request.app.state.http, file.filename, data)
     except batches.CSVError as exc:
-        return JSONResponse(status_code=400, content={"field": "file", "message": str(exc)})
+        return JSONResponse(status_code=400, content={"errors": [{"field": "file", "message": str(exc)}]})
     return {
         "batch_id": record.id,
         "status": record.status,
@@ -76,5 +76,5 @@ async def upload_batch(request: Request, file: UploadFile = File(...),
 async def batch_status(batch_id: str, session: AsyncSession = Depends(get_session)):
     record = await session.get(Batch, batch_id)
     if record is None:
-        return JSONResponse(status_code=404, content={"field": "batch_id", "message": "No batch with that id."})
+        return JSONResponse(status_code=404, content={"errors": [{"field": "batch_id", "message": "No batch with that id."}]})
     return batches.summary(record)
