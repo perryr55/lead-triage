@@ -1,0 +1,47 @@
+Run: 2026-12-03 10:31 UTC
+
+SSRF guard, as applied to every redirect target:
+    BLOCKED  https://127.0.0.1/  (blocked 127.0.0.1: it resolves to non-public address 127.0.0.1)
+    BLOCKED  https://169.254.169.254/latest/meta-data/  (blocked 169.254.169.254: it resolves to non-public address 169.254.169.254)
+    BLOCKED  https://10.0.0.5/  (blocked 10.0.0.5: it resolves to non-public address 10.0.0.5)
+    BLOCKED  https://[::1]/  (blocked ::1: it resolves to non-public address ::1)
+    BLOCKED  http://example.com:8080/  (blocked http://example.com:8080/: only ports 80 and 443 are allowed)
+    BLOCKED  file:///etc/passwd  (blocked file:///etc/passwd: only http and https are allowed)
+    allowed  https://example.com/
+
+redirect followed (google.com -> www)
+    domain_valid=True free=False live=True status=200 title='Google'
+
+free email, no company domain
+    domain_valid=True free=True live=False status=None title=None
+    - website: no company domain to check
+
+documentation domain
+    domain_valid=False free=False live=True status=200 title='Example Domain'
+    - dns: example.com declares that it accepts no email
+
+domain that does not exist
+    domain_valid=False free=False live=False status=None title=None
+    - dns: this-domain-does-not-exist-7f3k2q.com does not exist
+    - website: this-domain-does-not-exist-7f3k2q.com does not resolve
+
+SSRF: public name that resolves to 127.0.0.1
+    domain_valid=False free=False live=False status=None title=None
+    - email: none extracted, so there is no domain to verify
+    - website: blocked localtest.me: it resolves to non-public address ::1
+
+SSRF: name that resolves to the cloud metadata IP
+    domain_valid=False free=False live=False status=None title=None
+    - email: none extracted, so there is no domain to verify
+    - website: 169.254.169.254.nip.io unreachable (ConnectError)
+
+SSRF: raw metadata IP given as the domain
+    domain_valid=False free=False live=False status=None title=None
+    - email: none extracted, so there is no domain to verify
+    - website: '169.254.169.254' is not a valid domain
+
+no email and no domain
+    domain_valid=False free=False live=False status=None title=None
+    - email: none extracted, so there is no domain to verify
+    - website: no company domain to check
+
