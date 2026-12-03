@@ -25,3 +25,16 @@ can either send one leads table, extracted fields in a JSONB column, but later o
 
  # Input Validation
  - `raw_text` must be a non-empty string of atmost 20,000 characters. Anything else gets a 400 that names the failing filed.
+
+ # Which free-email providers get a pass
+ - About 40 mainstream providers are hard-coded. A niche free provider would pass as a business domain, and we accept this permanently, because we would be expecting real clientes to be using either a mainstream provider or their own domain.
+
+ # How do we define a live website
+ - Live means a 2xx response after following up to 3 redirects, and the whole check is capped at 5 seconds. Known gap: a parked 'domain for sale' page also returns 200.
+ - *drawback* : the checker identifies itself as a bot, so some sites behind bot protection will answer 403. Those count as not live and go to review.
+
+ # SSRF
+ - Before every fetch, including every redirect, the host is resolved and the fetch is refused unless every address it resolves is public. Only `http/https` on ports 80/443 are allowed. Remaining gap: DNS rebinding between the check and the connection. Next step: Pinning the checked IP
+
+ # SPAM
+ - Every lead is enriched. The SSRF guard is what makes attacker-chosen domains safe, not skipping them.
