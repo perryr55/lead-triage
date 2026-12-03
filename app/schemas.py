@@ -94,3 +94,27 @@ class IngestResponse(BaseModel):
     enrichment: EnrichmentResult
     routing_reason: str
     duplicate: bool = False
+
+
+
+
+class LeadEdit(BaseModel):
+    """Fields a reviewer may correct on the lead page. Confidence is the
+    model's own reading, so it is not editable. Lengths match the database
+    columns, so an over-long value is refused here, not by Postgres as a 500."""
+
+    contact_name: str | None = Field(default=None, max_length=200)
+    email: str | None = Field(default=None, max_length=320)
+    company_name: str | None = Field(default=None, max_length=200)
+    company_domain: str | None = Field(default=None, max_length=253)
+    intent: Intent
+    urgency: Urgency
+    budget: str | None = Field(default=None, max_length=64)
+    summary: str = Field(default="", max_length=2000)
+
+    @field_validator("contact_name", "email", "company_name", "company_domain", "budget", mode="before")
+    @classmethod
+    def blank_is_none(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+        return value or None

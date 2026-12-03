@@ -78,7 +78,7 @@ class Event(Base):
     __tablename__ = "events"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id"), index=True)
-    # received | extracted | enriched | routed | duplicate | webhook_sent
+    # received | extracted | enriched | routed | duplicate | edited | reviewed | webhook_sent
     stage: Mapped[str] = mapped_column(String(32))
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     detail: Mapped[dict] = mapped_column(JSONB, default=dict)  # stage-specific payload
