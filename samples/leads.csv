@@ -1,0 +1,7 @@
+source,raw_text,external_id
+email,"Hi, I'm Pushkar, head of ops at MyVeryPersonal Freight (mvpfreight.in). We need a lead-routing tool for 40 reps, budget around 8 lakh, ideally live next month. pushkar@mvpfreight.in",
+dm,"hey can someone help, my invoice export has been failing since Monday - kumar",ext-002
+form,,ext-003
+email,This one has an unquoted comma, which breaks the columns,ext-004
+dm,"hey can someone help, my invoice export has been failing since Monday - kumar",ext-002
+transcript,"Call notes: spoke with PK from MyPersonalSOTA Labs, they want to explore a reseller partnership in APAC. pk@mps.dev",
