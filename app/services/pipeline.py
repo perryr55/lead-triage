@@ -19,6 +19,7 @@ from app.schemas import EnrichmentResult, ExtractedLead, IngestResponse
 from app.services.enrich import enrich
 from app.services.extract import extract
 from app.services.routing import route
+from app.services import webhook
 
 
 def dedupe_hash(raw_text: str, external_id: str | None = None) -> str:
@@ -116,6 +117,8 @@ async def process_lead(
             raise
         await _record_repeat(session, existing.id, source, race=True)
         return existing, True
+    if lead.status == "AUTO_QUALIFIED":
+        await webhook.deliver(session, client, lead, "lead.auto_qualified")
     return lead, False
 
 

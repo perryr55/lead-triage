@@ -20,6 +20,7 @@ from app.schemas import LeadEdit
 from app.services.enrich import enrich
 from app.services.extract import NULLABLE_FIELDS, _normalise_domain
 from app.services.pipeline import to_response
+from app.services import webhook
 
 APPROVABLE = {"NEEDS_REVIEW", "REJECTED"}
 REJECTABLE = {"NEEDS_REVIEW"}
@@ -35,7 +36,7 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-async def decide(session: AsyncSession, lead_id: str, action: str) -> bool:
+async def decide(session: AsyncSession, client: httpx.AsyncClient, lead_id: str, action: str) -> bool:
     """Approve or reject. Returns False if the lead's status no longer allows it."""
     allowed, new_status = _ACTIONS[action]
     lead = await session.get(Lead, lead_id)
@@ -60,6 +61,8 @@ async def decide(session: AsyncSession, lead_id: str, action: str) -> bool:
         detail={"action": action, "from": old_status, "to": new_status, "by": "reviewer"},
     ))
     await session.commit()
+    if new_status == "APPROVED":
+        await webhook.deliver(session, client, lead, "lead.approved")
     return True
 
 
