@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<div class="card">
+  <h2>Outbound webhook</h2>
+  <p class="muted">Leads are sent here when they're auto-qualified or a reviewer approves them.
+    Discord and Slack webhook URLs get a readable message; any other URL gets the full lead JSON.</p>
+  <p class="muted">The app has no login, by design, so anyone can change this.
+    Only https URLs that resolve to public addresses are accepted.</p>
+  {% if saved %}<p>Saved.</p>{% endif %}
+  {% if error %}<p class="fail">{{ error }}</p>{% endif %}
+  <form method="post" action="/settings" class="edit">
+    <label>Destination URL
+      <input name="webhook_url" value="{{ entered if entered is defined else (url or '') }}"
+             placeholder="https://webhook.site/your-unique-id">
+    </label>
+    <div class="actions">
+      <button type="submit">Save</button>
+      <span class="muted">Leave it empty and save to stop sending.</span>
+    </div>
+  </form>
+  <p class="muted">Currently: {{ url or 'not configured' }}</p>
+</div>
+{% endblock %}

@@ -125,5 +125,10 @@
   {% else %}
   <p class="muted">No deliveries yet.</p>
   {% endif %}
+    {% if can_retry %}
+  <form method="post" action="/leads/{{ lead.id }}/retry" class="actions">
+    <button type="submit">{{ 'Retry webhook' if lead.deliveries else 'Send webhook' }}</button>
+  </form>
+  {% endif %}
 </div>
 {% endblock %}

@@ -22,7 +22,7 @@ from sqlalchemy.orm import selectinload
 from app.db import get_session
 from app.models import Lead
 from app.schemas import IngestRequest, Intent, LeadEdit, Urgency
-from app.services import review
+from app.services import review, webhook
 from app.services.pipeline import process_lead
 from app.services.ratelimit import ingest_limiter
 
@@ -181,6 +181,9 @@ async def lead_detail(request: Request, lead_id: str, session: AsyncSession = De
             "can_approve": lead.status in review.APPROVABLE,
             "can_reject": lead.status in review.REJECTABLE,
             "can_edit": lead.status in review.EDITABLE,
+            "can_retry": lead.status in webhook.SENDABLE and not any(
+                d.status_code is not None and 200 <= d.status_code < 300 for d in lead.deliveries
+            ),
             "intents": get_args(Intent),
             "urgencies": get_args(Urgency),
         },
@@ -188,14 +191,14 @@ async def lead_detail(request: Request, lead_id: str, session: AsyncSession = De
 
 
 @router.post("/leads/{lead_id}/approve")
-async def approve_lead(lead_id: str, session: AsyncSession = Depends(get_session)):
-    ok = await review.decide(session, lead_id, "approve")
+async def approve_lead(request: Request, lead_id: str, session: AsyncSession = Depends(get_session)):
+    ok = await review.decide(session, request.app.state.http, lead_id, "approve")
     return _back_to(lead_id, None if ok else "unchanged")
 
 
 @router.post("/leads/{lead_id}/reject")
-async def reject_lead(lead_id: str, session: AsyncSession = Depends(get_session)):
-    ok = await review.decide(session, lead_id, "reject")
+async def reject_lead(request: Request, lead_id: str, session: AsyncSession = Depends(get_session)):
+    ok = await review.decide(session, request.app.state.http, lead_id, "reject")
     return _back_to(lead_id, None if ok else "unchanged")
 
 
@@ -223,3 +226,36 @@ async def edit_lead(
         return _back_to(lead_id, "invalid")
     ok = await review.edit(session, request.app.state.http, lead_id, changes)
     return _back_to(lead_id, "saved" if ok else "unchanged")
+
+
+
+
+@router.post("/leads/{lead_id}/retry")
+async def retry_webhook(request: Request, lead_id: str, session: AsyncSession = Depends(get_session)):
+    ok = await webhook.retry(session, request.app.state.http, lead_id)
+    return _back_to(lead_id, None if ok else "unchanged")
+
+
+@router.get("/settings", response_class=HTMLResponse)
+async def settings_page(request: Request, session: AsyncSession = Depends(get_session)):
+    return templates.TemplateResponse(request, "settings.html", {
+        "url": await webhook.get_url(session),
+        "saved": request.query_params.get("saved") == "1",
+    })
+
+
+@router.post("/settings")
+async def save_settings(
+    request: Request, webhook_url: str = Form(""), session: AsyncSession = Depends(get_session)
+):
+    if not webhook_url.strip():
+        await webhook.set_url(session, None)  # an empty field stops sending
+        return RedirectResponse("/settings?saved=1", status_code=303)
+    try:
+        url = await webhook.validate_url(webhook_url)
+    except webhook.WebhookURLError as exc:
+        return templates.TemplateResponse(request, "settings.html", {
+            "url": await webhook.get_url(session), "error": str(exc), "entered": webhook_url,
+        }, status_code=400)
+    await webhook.set_url(session, url)
+    return RedirectResponse("/settings?saved=1", status_code=303)
