@@ -54,7 +54,7 @@
     </a>
   {% endfor %}
 </nav>
-
+<p><a href="/export.csv{% if active %}?status={{ active }}{% endif %}">Export this view as CSV</a></p>
 {% if leads %}
 <table>
   <thead>

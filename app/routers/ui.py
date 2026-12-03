@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import get_args
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, File, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy import func, select
@@ -25,6 +25,9 @@ from app.schemas import IngestRequest, Intent, LeadEdit, Urgency
 from app.services import review, webhook, batches
 from app.services.pipeline import process_lead
 from app.services.ratelimit import ingest_limiter
+
+import csv
+import io
 
 router = APIRouter(include_in_schema=False)
 templates = Jinja2Templates(directory=Path(__file__).resolve().parent.parent / "templates")
@@ -299,3 +302,52 @@ async def batch_page(request: Request, batch_id: str, session: AsyncSession = De
     return templates.TemplateResponse(request, "batch.html", {
         "record": record, "summary": batches.summary(record),
     })
+
+
+EXPORT_COLUMNS = (
+    "id", "status", "source", "contact_name", "email", "company_name", "company_domain",
+    "intent", "urgency", "budget", "confidence_score", "missing_fields",
+    "domain_valid", "is_free_email", "website_live", "website_status_code",
+    "routing_reason", "summary", "external_id", "raw_text",
+)
+_EXPORT_TZ = timezone(timedelta(hours=5, minutes=30))  # IST, like the dashboard
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_cell(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value)
+    if isinstance(value, str) and value.startswith(_FORMULA_START):
+        # Lead text comes from strangers: a leading quote stops a spreadsheet
+        # from running "=HYPERLINK(...)" or similar as a formula.
+        return "'" + value
+    return str(value)
+
+
+@router.get("/export.csv")
+async def export_csv(status: str | None = None, session: AsyncSession = Depends(get_session)):
+    """The dashboard's current view as a CSV download."""
+    query = select(Lead).order_by(Lead.created_at.desc())
+    if status:
+        if status not in VALID_STATUSES:
+            raise HTTPException(status_code=400, detail="Unknown status filter")
+        query = query.where(Lead.status == status)
+    leads = (await session.scalars(query)).all()
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["received_at_ist", *EXPORT_COLUMNS])
+    for lead in leads:
+        writer.writerow([
+            lead.created_at.astimezone(_EXPORT_TZ).isoformat(timespec="seconds"),
+            *(_csv_cell(getattr(lead, column)) for column in EXPORT_COLUMNS),
+        ])
+
+    filename = f"leads-{(status or 'all').lower()}-{datetime.now(_EXPORT_TZ):%Y%m%d-%H%M}.csv"
+    return Response(
+        "\ufeff" + buffer.getvalue(),  # byte-order mark: Excel then reads UTF-8 correctly
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
