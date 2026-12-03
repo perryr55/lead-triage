@@ -78,7 +78,7 @@ class Event(Base):
     __tablename__ = "events"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id"), index=True)
-    # received | extracted | enriched | routed | duplicate | edited | reviewed | webhook_sent
+    # received | extracted | enriched | routed | duplicate | edited | reviewed | webhook | webhook_skipped
     stage: Mapped[str] = mapped_column(String(32))
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     detail: Mapped[dict] = mapped_column(JSONB, default=dict)  # stage-specific payload
@@ -123,4 +123,18 @@ class Batch(Base):
     rows: Mapped[list] = mapped_column(JSONB, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
+    )
+
+
+
+class Setting(Base):
+    """A small key-value store for settings that must survive restarts,
+    such as the outbound webhook URL."""
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(2000))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
