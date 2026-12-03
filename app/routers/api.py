@@ -4,7 +4,7 @@
 
 import math
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request, Response, UploadFile, File
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,9 @@ from app.db import get_session
 from app.schemas import IngestRequest, IngestResponse
 from app.services.pipeline import process_lead, to_response
 from app.services.ratelimit import ingest_limiter
+
+from app.models import Batch
+from app.services import batches
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -49,3 +52,29 @@ async def ingest(
     if duplicate:
         response.status_code = 200
     return to_response(lead, duplicate)
+
+
+
+@router.post("/batches", status_code=202)
+async def upload_batch(request: Request, file: UploadFile = File(...),
+                       session: AsyncSession = Depends(get_session)):
+    data = await file.read(batches.MAX_BYTES + 1)  # never read more than the limit
+    try:
+        record = await batches.create(session, request.app.state.http, file.filename, data)
+    except batches.CSVError as exc:
+        return JSONResponse(status_code=400, content={"field": "file", "message": str(exc)})
+    return {
+        "batch_id": record.id,
+        "status": record.status,
+        "total_rows": record.total_rows,
+        "status_url": f"/api/batches/{record.id}",
+        "page_url": f"/batches/{record.id}",
+    }
+
+
+@router.get("/batches/{batch_id}")
+async def batch_status(batch_id: str, session: AsyncSession = Depends(get_session)):
+    record = await session.get(Batch, batch_id)
+    if record is None:
+        return JSONResponse(status_code=404, content={"field": "batch_id", "message": "No batch with that id."})
+    return batches.summary(record)
