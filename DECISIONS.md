@@ -39,6 +39,13 @@ can either send one leads table, extracted fields in a JSONB column, but later o
  # SPAM
  - Every lead is enriched. The SSRF guard is what makes attacker-chosen domains safe, not skipping them.
 
+
+## 5. Batch Concurrency
+- **Size Cap** : at most 100 rows and 2MB per file. Rows are what cost quota: three gemini calls each, against a 500-a-day limit shared by every user. The 2MB limit is separate and protects memory, because the file is read into memory on a 512 MB instance. A file over either limit is refused before any work starts.
+- **Rate vs Concurrency** : one gate covers every Gemini call from the API, the form and CSV rows. It allows 15 calls a minute and counts calls, not leads, so three-run fits without changes. Callers wait for a slot instead of being refused. A person waiting on a response is served before background rows. At most 3 rows are in flight across all batches. If Gemini still answers 429, extraction retries once, honouring Rety-After. If that fails, the lead falls back to `NEEDS_REVIEW` with confidence 0, so nothing is lost even when the daily quota runs out.
+- **Partial Failure** : problems with the whole file (not UTF-8, missing columns, too many rows) reject the upload with a message. A bad row (blank `raw_text`, too many cells, too long) is marked failed with its own reason, and the rest carry on. Each row ends as created, duplicate or failed, and links to its lead.
+- **Restart** : each row's result is saved as soon as it finishes. On shutdown, in-flight rows are cancelled, so they stay pending. On startup, any unfinished batch resumes. 
+
  ## Other Considerable Decisions
  # Review
  - **who can act on what** : reviewers can act on `NEEDS_REVIEW` and `REJECTED` leads. `AUTO_QUALIFIED` and `APPROVED` are final, since they are already sent downstream. Being able to rescue a falsely `REJECTED` lead is the human intervention to prevent a potential lead loss.
@@ -48,5 +55,6 @@ can either send one leads table, extracted fields in a JSONB column, but later o
  - the URL is stored in the database so it survives restart, since there is no login option anyone can change the destination. Since lead data contains names and email addresses, only https is accepted.The SSRF guard runs when the URL is saved and again before every send, since the domain's DNS can change after it was checked.
  - **payload** : Discord and Slack as mentioned in the PS as destinations, reject raw JSON. they are recognised by their URL and get the message format they require. Every other destination gets the full structured JSON.
  - **DELIVERY** : sent inside the request with a 5-second timeout, and each attempt is saved as its own row before the response goes out, so the delivery log is complete the moment anyone looks. 
+
 
 
