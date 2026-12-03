@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from app import models  # noqa: F401 -- import registers the tables on Base.metadata
 from app.db import Base, engine
-from app.routers import api
+from app.routers import api, ui 
 
 
 @asynccontextmanager
@@ -36,6 +36,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Lead Intake & Triage", version="0.2.0", lifespan=lifespan)
 app.include_router(api.router)
+app.include_router(ui.router)
 
 
 @app.exception_handler(RequestValidationError)

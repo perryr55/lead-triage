@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Lead triage{% endblock %}</title>
+  <style>
+    :root { --ink:#1b1f24; --muted:#6a737d; --line:#e1e4e8; --bg:#fafbfc; --accent:#0b5fff; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+    header { background:#fff; border-bottom:1px solid var(--line); padding:12px 24px; display:flex; gap:24px; align-items:center; }
+    header a { color:var(--ink); text-decoration:none; font-weight:600; }
+    main { max-width:1100px; margin:0 auto; padding:24px; }
+    a { color:var(--accent); }
+    h1 { font-size:22px; } h2 { font-size:17px; margin-top:0; }
+    table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); }
+    th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { font-size:13px; color:var(--muted); font-weight:600; }
+    .tabs { display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap; }
+    .tabs a { padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:#fff; text-decoration:none; color:var(--ink); }
+    .tabs a.active { border-color:var(--accent); color:var(--accent); font-weight:600; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; }
+    .AUTO_QUALIFIED { background:#e6f4ea; color:#1e6b34; }
+    .NEEDS_REVIEW { background:#fff4e5; color:#8a5300; }
+    .APPROVED { background:#e7f0ff; color:#0b4fb3; }
+    .REJECTED { background:#fdecec; color:#a3261f; }
+    .muted { color:var(--muted); }
+    .fail { color:#a3261f; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; }
+    pre { margin:0; background:var(--bg); border:1px solid var(--line); padding:10px; overflow-x:auto; white-space:pre-wrap; word-break:break-word; font-size:13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/">Lead triage</a>
+    <a href="/docs" class="muted">API docs</a>
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

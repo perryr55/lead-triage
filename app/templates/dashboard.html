@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Leads</h1>
+
+<nav class="tabs">
+  {% for value, label in tabs %}
+    <a href="{{ '/?status=' ~ value if value else '/' }}" class="{{ 'active' if value == active else '' }}">
+      {{ label }} ({{ counts.get(value, 0) }})
+    </a>
+  {% endfor %}
+</nav>
+
+{% if leads %}
+<table>
+  <thead>
+    <tr><th>Received (IST)</th><th>Status</th><th>Contact</th><th>Company</th><th>Intent</th><th>Confidence</th><th>Source</th></tr>
+  </thead>
+  <tbody>
+  {% for lead in leads %}
+    <tr>
+      <td><a href="/leads/{{ lead.id }}">{{ lead.created_at | ist }}</a></td>
+      <td><span class="badge {{ lead.status }}">{{ lead.status.replace('_', ' ').title() }}</span></td>
+      <td>{{ lead.contact_name or '—' }}<br><span class="muted">{{ lead.email or 'no email' }}</span></td>
+      <td>{{ lead.company_name or '—' }}<br><span class="muted">{{ lead.company_domain or '' }}</span></td>
+      <td>{{ lead.intent }}</td>
+      <td>{{ '%.2f' % lead.confidence_score }}</td>
+      <td>{{ lead.source }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if leads|length == page_size %}<p class="muted">Showing the newest {{ page_size }}.</p>{% endif %}
+{% else %}
+<p class="muted">No leads here yet. Send one through <code>POST /api/ingest</code> (see API docs).</p>
+{% endif %}
+{% endblock %}

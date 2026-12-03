@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Lead {{ lead.id[:8] }}{% endblock %}
+{% block content %}
+<p><a href="/">← All leads</a></p>
+<h1>{{ lead.contact_name or 'Unnamed lead' }}{% if lead.company_name %} · {{ lead.company_name }}{% endif %}</h1>
+<p>
+  <span class="badge {{ lead.status }}">{{ lead.status.replace('_', ' ').title() }}</span>
+  <span class="muted">{{ lead.routing_reason }}</span>
+</p>
+
+<div class="card">
+  <h2>Raw input</h2>
+  <p class="muted">
+    Source: {{ lead.source }}{% if lead.external_id %} · external id {{ lead.external_id }}{% endif %}
+    · received {{ lead.created_at | ist('%d %b %Y %H:%M:%S') }} IST
+  </p>
+  <pre>{{ lead.raw_text }}</pre>
+</div>
+
+<div class="card">
+  <h2>Extracted</h2>
+  <table>
+    <tr><th>Contact</th><td>{{ lead.contact_name or '—' }}</td></tr>
+    <tr><th>Email</th><td>{{ lead.email or '—' }}</td></tr>
+    <tr><th>Company</th><td>{{ lead.company_name or '—' }}</td></tr>
+    <tr><th>Domain</th><td>{{ lead.company_domain or '—' }}</td></tr>
+    <tr><th>Intent</th><td>{{ lead.intent }}</td></tr>
+    <tr><th>Urgency</th><td>{{ lead.urgency }}</td></tr>
+    <tr><th>Budget</th><td>{{ lead.budget or '—' }}</td></tr>
+    <tr><th>Summary</th><td>{{ lead.summary }}</td></tr>
+    <tr><th>Confidence</th><td>{{ '%.2f' % lead.confidence_score }}</td></tr>
+    <tr><th>Missing</th><td>{{ lead.missing_fields | join(', ') or 'none' }}</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Enrichment</h2>
+  <table>
+    <tr><th>Email domain accepts mail</th><td>{{ lead.domain_valid }}</td></tr>
+    <tr><th>Free email provider</th><td>{{ lead.is_free_email }}</td></tr>
+    <tr><th>Website live</th><td>{{ lead.website_live }}{% if lead.website_status_code %} (HTTP {{ lead.website_status_code }}){% endif %}</td></tr>
+    <tr><th>Website title</th><td>{{ lead.website_title or '—' }}</td></tr>
+  </table>
+  {% if lead.enrichment_errors %}
+  <ul>{% for error in lead.enrichment_errors %}<li class="fail">{{ error }}</li>{% endfor %}</ul>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Pipeline trace</h2>
+  <table>
+    <thead><tr><th>Time (IST)</th><th>Stage</th><th>Result</th><th>Duration</th><th>Detail</th></tr></thead>
+    {% for event in lead.events %}
+    <tr>
+      <td>{{ (event.created_at | ist('%H:%M:%S.%f'))[:-3] }}</td>
+      <td>{{ event.stage }}</td>
+      <td class="{{ '' if event.ok else 'fail' }}">{{ 'ok' if event.ok else 'failed' }}</td>
+      <td>{{ (event.duration_ms ~ ' ms') if event.duration_ms is not none else '' }}</td>
+      <td><pre>{{ event.detail | tojson(indent=2) }}</pre></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>Webhook deliveries</h2>
+  {% if lead.deliveries %}
+  <table>
+    <thead><tr><th>Time (IST)</th><th>Attempt</th><th>URL</th><th>Result</th></tr></thead>
+    {% for delivery in lead.deliveries | sort(attribute='created_at') %}
+    <tr>
+      <td>{{ delivery.created_at | ist('%d %b %H:%M:%S') }}</td>
+      <td>{{ delivery.attempt }}</td>
+      <td>{{ delivery.url }}</td>
+      <td class="{{ '' if delivery.status_code and delivery.status_code < 300 else 'fail' }}">
+        {% if delivery.status_code %}HTTP {{ delivery.status_code }}{% else %}{{ delivery.error }}{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No deliveries yet.</p>
+  {% endif %}
+</div>
+{% endblock %}
