@@ -38,3 +38,7 @@ can either send one leads table, extracted fields in a JSONB column, but later o
 
  # SPAM
  - Every lead is enriched. The SSRF guard is what makes attacker-chosen domains safe, not skipping them.
+
+ ## REVIEW
+ - **who can act on what** : reviewers can act on `NEEDS_REVIEW` and `REJECTED` leads. `AUTO_QUALIFIED` and `APPROVED` are final, since they are already sent downstream. Being able to rescue a falsely `REJECTED` lead is the human intervention to prevent a potential lead loss.
+ - **EDITS** : reviewers can make edits in the email or domain in case of obvious typos, upon this the live-check is re-run but it still stays `NEEDS_REVIEW` (or `REJECTED`) so the reviewer makes the final call still. `missing_fields` is recalculated after every edit.
