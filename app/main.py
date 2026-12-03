@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from app import models  # noqa: F401 -- import registers the tables on Base.metadata
 from app.db import Base, engine
 from app.routers import api, ui 
+from app.services import batches
 
 
 @asynccontextmanager
@@ -29,7 +30,9 @@ async def lifespan(app: FastAPI):
     # so they share connection pooling and timeout conventions. Redirects are
     # not followed automatically: the SSRF guard has to check every hop.
     app.state.http = httpx.AsyncClient(follow_redirects=False)
+    await batches.resume_unfinished(app.state.http)
     yield
+    await batches.stop_all()
     await app.state.http.aclose()
     await engine.dispose()
 
