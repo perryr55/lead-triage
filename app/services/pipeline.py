@@ -61,6 +61,7 @@ async def process_lead(
     source: str,
     external_id: str | None = None,
     batch_id: str | None = None,
+    background: bool = False
 ) -> tuple[Lead, bool]:
     """Run one lead through the pipeline. Returns (lead, was_duplicate)."""
     received_at = _now()
@@ -72,7 +73,7 @@ async def process_lead(
         await _record_repeat(session, existing.id, source)
         return existing, True
 
-    extraction = await extract(raw_text, client)
+    extraction = await extract(raw_text, client, background=background)
     extracted_at = _now()
 
     started = time.monotonic()

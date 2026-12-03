@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from app.config import get_settings
 from app.schemas import ExtractedLead, LLMExtraction
+from app.services.ratelimit import gemini_gate
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -190,11 +191,8 @@ def _elapsed_ms(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
 
 
-async def extract(
-    raw_text: str,
-    client: httpx.AsyncClient,
-    thinking_level: str | None = None,
-) -> ExtractionResult:
+async def extract(raw_text: str, client: httpx.AsyncClient, thinking_level: str | None = None,
+                  background: bool = False) -> ExtractionResult:
     """Extract fields from one lead. Never raises: on failure it returns the
     fallback lead, with the reason, for the audit trace."""
     settings = get_settings()
@@ -207,6 +205,7 @@ async def extract(
     for attempt in range(1, MAX_ATTEMPTS + 1):
         response: httpx.Response | None = None
         try:
+            await gemini_gate.wait(background=background)
             response = await client.post(url, headers=headers, json=body, timeout=TIMEOUT)
             if response.status_code >= 400:
                 error = f"HTTP {response.status_code}: {response.text[:200]}"
