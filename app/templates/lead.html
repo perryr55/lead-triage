@@ -11,6 +11,47 @@
   <span class="muted">{{ lead.routing_reason }}</span>
 </p>
 
+<!-- The Review Card-->
+{% if notice %}<div class="card">{{ notice }}</div>{% endif %}
+
+{% if can_edit %}
+<div class="card">
+  <h2>Review</h2>
+  <p class="muted">
+    {% if lead.status == 'REJECTED' %}Rejected automatically. Approve it if the system got it wrong.
+    {% else %}Read the raw text below, correct any field, then decide.{% endif %}
+  </p>
+  <div class="actions">
+    {% if can_approve %}
+    <form method="post" action="/leads/{{ lead.id }}/approve"><button type="submit">Approve</button></form>
+    {% endif %}
+    {% if can_reject %}
+    <form method="post" action="/leads/{{ lead.id }}/reject"><button type="submit" class="secondary">Reject</button></form>
+    {% endif %}
+  </div>
+  <details>
+    <summary>Edit extracted fields</summary>
+    <form method="post" action="/leads/{{ lead.id }}/edit" class="edit">
+      <label>Contact <input name="contact_name" value="{{ lead.contact_name or '' }}"></label>
+      <label>Email <input name="email" value="{{ lead.email or '' }}"></label>
+      <label>Company <input name="company_name" value="{{ lead.company_name or '' }}"></label>
+      <label>Domain <input name="company_domain" value="{{ lead.company_domain or '' }}"></label>
+      <label>Intent
+        <select name="intent">{% for v in intents %}<option {{ 'selected' if v == lead.intent else '' }}>{{ v }}</option>{% endfor %}</select>
+      </label>
+      <label>Urgency
+        <select name="urgency">{% for v in urgencies %}<option {{ 'selected' if v == lead.urgency else '' }}>{{ v }}</option>{% endfor %}</select>
+      </label>
+      <label>Budget <input name="budget" value="{{ lead.budget or '' }}"></label>
+      <label>Summary <textarea name="summary" rows="2">{{ lead.summary }}</textarea></label>
+      <div class="actions">
+        <button type="submit">Save changes</button>
+        <span class="muted">Changing the email or domain re-runs the live checks. The status stays as it is.</span>
+      </div>
+    </form>
+  </details>
+</div>
+{% endif %}
 <div class="card">
   <h2>Raw input</h2>
   <p class="muted">

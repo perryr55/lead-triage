@@ -1,11 +1,15 @@
-"""Server-rendered pages: the dashboard, the lead form, and each lead's trace.
+"""Server-rendered pages: the dashboard, the lead form, each lead's trace,
+and the reviewer actions.
 
 Plain HTML forms and full page loads, no front-end framework
 """
 
+#dependencies
+
 import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import get_args
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -17,14 +21,15 @@ from sqlalchemy.orm import selectinload
 
 from app.db import get_session
 from app.models import Lead
-from app.schemas import IngestRequest
+from app.schemas import IngestRequest, Intent, LeadEdit, Urgency
+from app.services import review
 from app.services.pipeline import process_lead
 from app.services.ratelimit import ingest_limiter
 
 router = APIRouter(include_in_schema=False)
 templates = Jinja2Templates(directory=Path(__file__).resolve().parent.parent / "templates")
 
-# did +5:30 for IST 
+# Stored in UTC, shown in IST via a +5:30 correction
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 
 
@@ -46,10 +51,10 @@ VALID_STATUSES = {value for value, _ in TABS if value}
 PAGE_SIZE = 100
 SOURCES = ["email", "form", "dm", "transcript"]
 
-# One-click examples, as given in the PS PDF
+# Presets as given in the PS PDF
 PRESETS = [
     {
-        "label": "Sample 1: Neha from freightpulse",
+        "label": "Sample 1: Neha from FreightPulse",
         "source": "email",
         "text": "fwd: hi!! got your contact from a friend. we run a 40-person logistics startup "
                 "called FreightPulse (freightpulse.com) and our ops team is drowning in manual "
@@ -68,6 +73,12 @@ PRESETS = [
         "text": "BUY CHEAP FOLLOWERS NOW CLICK HERE!!!",
     },
 ]
+
+NOTICES = {
+    "saved": "Changes saved.",
+    "unchanged": "That action no longer applies: the lead's status has already changed.",
+    "invalid": "Those values weren't valid, so nothing was saved.",
+}
 
 
 async def _render_dashboard(
@@ -101,6 +112,11 @@ async def _render_dashboard(
         },
         status_code=status_code,
     )
+
+
+def _back_to(lead_id: str, notice: str | None = None) -> RedirectResponse:
+    url = f"/leads/{lead_id}" + (f"?notice={notice}" if notice else "")
+    return RedirectResponse(url, status_code=303)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -158,5 +174,52 @@ async def lead_detail(request: Request, lead_id: str, session: AsyncSession = De
     return templates.TemplateResponse(
         request,
         "lead.html",
-        {"lead": lead, "duplicate": request.query_params.get("duplicate") == "1"},
+        {
+            "lead": lead,
+            "duplicate": request.query_params.get("duplicate") == "1",
+            "notice": NOTICES.get(request.query_params.get("notice", "")),
+            "can_approve": lead.status in review.APPROVABLE,
+            "can_reject": lead.status in review.REJECTABLE,
+            "can_edit": lead.status in review.EDITABLE,
+            "intents": get_args(Intent),
+            "urgencies": get_args(Urgency),
+        },
     )
+
+
+@router.post("/leads/{lead_id}/approve")
+async def approve_lead(lead_id: str, session: AsyncSession = Depends(get_session)):
+    ok = await review.decide(session, lead_id, "approve")
+    return _back_to(lead_id, None if ok else "unchanged")
+
+
+@router.post("/leads/{lead_id}/reject")
+async def reject_lead(lead_id: str, session: AsyncSession = Depends(get_session)):
+    ok = await review.decide(session, lead_id, "reject")
+    return _back_to(lead_id, None if ok else "unchanged")
+
+
+@router.post("/leads/{lead_id}/edit")
+async def edit_lead(
+    request: Request,
+    lead_id: str,
+    contact_name: str = Form(""),
+    email: str = Form(""),
+    company_name: str = Form(""),
+    company_domain: str = Form(""),
+    intent: str = Form("UNKNOWN"),
+    urgency: str = Form("LOW"),
+    budget: str = Form(""),
+    summary: str = Form(""),
+    session: AsyncSession = Depends(get_session),
+):
+    try:
+        changes = LeadEdit(
+            contact_name=contact_name, email=email, company_name=company_name,
+            company_domain=company_domain, intent=intent, urgency=urgency,
+            budget=budget, summary=summary,
+        )
+    except ValidationError:
+        return _back_to(lead_id, "invalid")
+    ok = await review.edit(session, request.app.state.http, lead_id, changes)
+    return _back_to(lead_id, "saved" if ok else "unchanged")
