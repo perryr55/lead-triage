@@ -33,7 +33,7 @@ class SlidingWindowLimiter:
 
 # One limiter for single-lead intake, shared by POST /api/ingest and the web
 # form: both spend the same LLM quota.
-ingest_limiter = SlidingWindowLimiter(limit=10, window_seconds=60)
+ingest_limiter = SlidingWindowLimiter(limit=5, window_seconds=60)
 
 
 
