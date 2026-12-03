@@ -2,6 +2,9 @@
 {% block title %}Lead {{ lead.id[:8] }}{% endblock %}
 {% block content %}
 <p><a href="/">← All leads</a></p>
+{% if duplicate %}
+<div class="card">This text matches a lead that was already submitted, so no new lead was created. The repeat is recorded in the trace below.</div>
+{% endif %}
 <h1>{{ lead.contact_name or 'Unnamed lead' }}{% if lead.company_name %} · {{ lead.company_name }}{% endif %}</h1>
 <p>
   <span class="badge {{ lead.status }}">{{ lead.status.replace('_', ' ').title() }}</span>

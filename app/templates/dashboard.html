@@ -1,6 +1,50 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Leads</h1>
+ <!--THE FORM-->
+<div class="card">
+  <h2>Submit a lead</h2>
+  <p class="muted">Paste any message (client message) or use one of the presets</p>
+  <p>
+    {% for preset in presets %}
+      <button type="button" class="preset" data-source="{{ preset.source }}" data-text="{{ preset.text }}">{{ preset.label }}</button>
+    {% endfor %}
+  </p>
+  {% if form_error %}<p class="fail">{{ form_error }}</p>{% endif %}
+  <form method="post" action="/leads"
+        onsubmit="const b = this.querySelector('button[type=submit]'); b.disabled = true; b.textContent = 'Processing…';">
+    <textarea name="raw_text" rows="5" required
+              placeholder="Paste an email, form message, DM or call transcript">{{ form_text }}</textarea>
+    <div class="row">
+      <label>Source
+        <select name="source">
+          {% for s in sources %}<option value="{{ s }}" {{ 'selected' if s == form_source else '' }}>{{ s }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit">Run through the pipeline</button>
+    </div>
+  </form>
+</div>
+<script>
+  // Presets fill the form, visitor presses processing themselves to move forward
+  document.querySelectorAll('.preset').forEach(function (button) {
+    button.addEventListener('click', function () {
+      document.querySelector('textarea[name=raw_text]').value = button.dataset.text;
+      document.querySelector('select[name=source]').value = button.dataset.source;
+    });
+  });
+
+  // the page reloads fresh when backed from the trace page
+    // Pressing Back restores a snapshot of this page with the button still
+  // disabled; reset it whenever the page is shown.
+  window.addEventListener('pageshow', function () {
+    const button = document.querySelector('form[action="/leads"] button[type=submit]');
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Run through the pipeline';
+    }
+  });
+</script>
 
 <nav class="tabs">
   {% for value, label in tabs %}
@@ -31,6 +75,6 @@
 </table>
 {% if leads|length == page_size %}<p class="muted">Showing the newest {{ page_size }}.</p>{% endif %}
 {% else %}
-<p class="muted">No leads here yet. Send one through <code>POST /api/ingest</code> (see API docs).</p>
+<p class="muted">No leads here yet. Submit one above, or send one through <code>POST /api/ingest</code>.</p>
 {% endif %}
 {% endblock %}
